@@ -159,12 +159,16 @@ def b1_never_message() -> LibraryPolicy:
 class ThresholdPolicy(LibraryPolicy):
     """B2: shortest path; sends crate_R (once) as soon as
     P(B missed the transfer | evidence) * P(failure without a message) > c_msg,
-    with the true parameters and T1 assumed. Evidence is the cue and, from step 2 on, whether
-    T1's ``ask`` (sent in step 1 iff its view was blocked) arrived. Under T1 a blocked B fails
-    without a message whenever the crate moved, so P(failure without a message) is 1 then."""
+    with the true parameters and T1 assumed. Under T1 a blocked B fails without a message
+    whenever the crate moved, so P(failure without a message) is 1 then.
 
-    def __init__(self) -> None:
+    ``use_ask=False`` (B2, the spec's literal rule): the evidence is the cue only, so the rule
+    can only fire in step 1. ``use_ask=True`` (B2+ask): from step 2 on the evidence also
+    includes whether T1's ``ask`` (sent in step 1 iff its view was blocked) arrived."""
+
+    def __init__(self, use_ask: bool = False) -> None:
         super().__init__(Strategy())
+        self.use_ask = use_ask
 
     def reset(self, info: AInfo) -> None:
         super().reset(info)
@@ -177,6 +181,8 @@ class ThresholdPolicy(LibraryPolicy):
         cue_clear = self.info.cue
         lb *= (1.0 - p.q) if cue_clear else p.q
         lc *= p.q if cue_clear else (1.0 - p.q)
+        if not self.use_ask:
+            return lb / (lb + lc)
         if self.asked:
             return 1.0
         if obs.t >= 2:                                # no ask arrived (T1 asks iff blocked)
@@ -195,7 +201,13 @@ class ThresholdPolicy(LibraryPolicy):
 
 
 def b2_threshold() -> ThresholdPolicy:
-    return ThresholdPolicy()
+    """B2 as specified: cue only."""
+    return ThresholdPolicy(use_ask=False)
+
+
+def b2_threshold_ask() -> ThresholdPolicy:
+    """B2+ask: cue plus T1's ask as evidence."""
+    return ThresholdPolicy(use_ask=True)
 
 
 # --------------------------------------------------------------------------- table policies
@@ -224,9 +236,11 @@ def oracle_key(info: AInfo) -> CellKey:
     return (btype, info.moved, info.errand, view, info.cue)
 
 
-def oracle_policy(table: dict[CellKey, Strategy]) -> TablePolicy:
-    """Oracle: knows B's type and B's view; plays the best library strategy for each cell."""
-    return TablePolicy(table, oracle_key, True, "Oracle")
+def library_oracle_policy(table: dict[CellKey, Strategy]) -> TablePolicy:
+    """Library oracle: knows B's type and B's view; plays the best library strategy for each
+    cell. An upper reference within the strategy library only (the true oracle is
+    ``htl.planner.dp_oracle``)."""
+    return TablePolicy(table, oracle_key, True, "LibraryOracle")
 
 
 def scripted_factories(params: Params, oracle_table: Optional[dict] = None) -> dict[str, Callable]:
@@ -235,7 +249,8 @@ def scripted_factories(params: Params, oracle_table: Optional[dict] = None) -> d
         "B0": b0_always_message,
         "B1": b1_never_message,
         "B2": b2_threshold,
+        "B2+ask": b2_threshold_ask,
     }
     if oracle_table is not None:
-        f["Oracle"] = lambda: oracle_policy(oracle_table)
+        f["LibraryOracle"] = lambda: library_oracle_policy(oracle_table)
     return f

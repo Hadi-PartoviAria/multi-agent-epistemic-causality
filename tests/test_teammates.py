@@ -69,14 +69,17 @@ def test_t4_silence():
     assert rep.belief_b[1] == 1.0 and rep.success
 
 
-def test_t5_two_signals():
-    # message only (A waits at J in step 1, so no corridor signal yet): no switch at step 2
-    tr = run("T5", moved=True, view=False, strategy=B0_STRATEGY, ivs=[DoAMove(1, WAIT)])
-    assert tr.pos_b[2] == "L2"
-    # message + A's R1 entry: two agreeing signals, switch at step 2
-    tr2 = run("T5", moved=True, view=False, strategy=B0_STRATEGY)
+def test_t5_two_unambiguous_signals():
+    # message + plain R1 entry: the corridor entry is ambiguous and does not count -> no switch
+    tr = run("T5", moved=True, view=False, strategy=B0_STRATEGY)
+    assert 0.5 < tr.belief_b[1] < 1.0                               # belief moves (partial trust)
+    assert tr.pos_b[2] == "L2" and not tr.success
+    # message + lane entry: two unambiguous signals, switch at step 2
+    tr2 = run("T5", moved=True, view=False, strategy=Strategy(route="lane", report_R="always"))
     assert tr2.pos_b[2] == "J" and tr2.success
-    assert 0.5 < tr2.belief_b[1] < 1.0                              # partial trust
+    # two messages (steps 1 and 2) also switch
+    tr3 = run("T5", moved=True, view=False, strategy=B0_STRATEGY, ivs=[DoMessage(2, "crate_R")])
+    assert tr3.pos_b[3] == "L1" and tr3.success
 
 
 def test_do_belief():

@@ -1,14 +1,16 @@
-# Default parameters (spec section 3). Milestone 1 checks these before they are frozen.
+# Main regime, frozen 2026-12-09 before any learning (v = 0.2, rho = 0.7).
+# The original spec defaults are kept as the easy regime in configs/easy.yaml.
+regime: main
 env:
   p_move: 0.5      # transfer probability (fixed)
-  v: 0.5           # B sees the transfer; transfer tests: 0.2, 0.8
+  v: 0.2           # B sees the transfer
   q: 0.9           # accuracy of A's cue about B's view (fixed)
-  rho: 0.9         # radio delivery probability; transfer tests: 1.0, 0.7, 0.5
-  p_err: 0.3       # errand probability; transfer tests: 0, 0.6
-  D: 8             # deadline in steps; sweep 7 to 9
+  rho: 0.7         # radio delivery probability
+  p_err: 0.3       # errand probability
+  D: 8             # deadline in steps
   c_msg: 0.15      # cost per message sent by either robot (fixed)
   c_step: 0.01     # cost per robot per step before the lift (fixed)
-  N: 20            # episodes per session with one teammate; sweep 5 to 50
+  N: 20            # episodes per session with one teammate
 
 teammates:
   tau: 0.6           # T5 partial trust in messages
@@ -19,9 +21,28 @@ experiments:
   train_types: [T1, T2, T3, T4]
   test_types: [T5]
   seeds: 10
-  transfer:
-    rho: [0.7, 0.5]
-    v: [0.2, 0.8]
+  N_axis: [5, 10, 20, 50]          # episodes per session: main axis of H1 and H3
+  transfer:                        # H2 grid (one parameter changed at a time), plus T5
+    rho: [0.9, 0.5]
+    v: [0.5, 0.05]
     p_err: [0.0, 0.6]
+  h0_grid:
+    v: [0.05, 0.2, 0.5, 0.8]
+    rho: [0.5, 0.7, 0.9, 1.0]
+    p_err: [0.0, 0.3, 0.6]
   m1:
-    mc_check_episodes: 20000   # Monte Carlo cross-check of the exact tables
+    mc_check_episodes: 20000       # Monte Carlo cross-check of the exact tables
+  posterior_eps: 0.02              # smoothing of the session type posterior
+  h2_rough:
+    seeds: 3
+    sessions_per_type: 4
+    N: 20
+  training:
+    b4_episodes: 200000
+    b3_episodes: 300000
+  planner:                         # full fidelity by default
+    key_decimals: 10               # memo key precision of belief weights (10 = exact)
+    max_memo: null                 # null = unbounded planner cache
+  b4:
+    state: full                    # full = B's raw history; summary = compact Markov summary
+    min_prob: 0.0                  # drop predicted outcomes below this probability (0 = keep all)

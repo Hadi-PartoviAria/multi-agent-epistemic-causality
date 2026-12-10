@@ -24,10 +24,11 @@ def _style(ax) -> None:
     ax.tick_params(colors=TEXT, length=0)
 
 
-def heatmap(df: pd.DataFrame, value: str, path: Path, title: str, fmt: str = "{:.3f}") -> None:
-    """Policy x teammate-type heatmap of one metric, every cell labelled (the table view)."""
-    piv = df.pivot(index="policy", columns="type", values=value)
-    piv = piv.loc[[p for p in df["policy"].drop_duplicates()]]
+def heatmap(df: pd.DataFrame, value: str, path: Path, title: str, fmt: str = "{:.3f}",
+            index: str = "policy", columns: str = "type", xlabel: str = "", ylabel: str = "") -> None:
+    """Heatmap of one metric (default: policy x teammate type), every cell labelled."""
+    piv = df.pivot(index=index, columns=columns, values=value)
+    piv = piv.loc[[p for p in df[index].drop_duplicates()]]
     cmap = LinearSegmentedColormap.from_list("seq_blue", SEQ_BLUE)
     fig, ax = plt.subplots(figsize=(1.2 * piv.shape[1] + 2.2, 0.55 * piv.shape[0] + 1.4))
     vmin, vmax = piv.values.min(), piv.values.max()
@@ -41,6 +42,8 @@ def heatmap(df: pd.DataFrame, value: str, path: Path, title: str, fmt: str = "{:
     ax.set_xticks(range(piv.shape[1]), piv.columns)
     ax.set_yticks(range(piv.shape[0]), piv.index)
     ax.set_title(title, color=TEXT, fontsize=11, loc="left")
+    ax.set_xlabel(xlabel, color=TEXT)
+    ax.set_ylabel(ylabel, color=TEXT)
     for s in ax.spines.values():
         s.set_visible(False)
     ax.tick_params(length=0, colors=TEXT)
@@ -63,6 +66,31 @@ def grouped_bars(df: pd.DataFrame, series: list[str], path: Path, title: str, yl
     ax.set_xticks(range(len(types)), types)
     ax.set_ylim(0.0, 1.05)
     ax.set_ylabel(ylabel, color=TEXT)
+    ax.yaxis.grid(True, color=GRID, zorder=0)
+    ax.set_title(title, color=TEXT, fontsize=11, loc="left")
+    ax.legend(frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(1.0, 1.0))
+    _style(ax)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+def drop_bars(df: pd.DataFrame, path: Path, value: str, title: str) -> None:
+    """Grouped bars of a transfer drop per condition (x) and agent (fixed colour order), with
+    95% CI whiskers; the zero line is the main regime."""
+    conds = list(df["condition"].drop_duplicates())
+    agents = list(df["agent"].drop_duplicates())
+    n = len(agents)
+    width = 0.8 / n
+    fig, ax = plt.subplots(figsize=(1.1 * len(conds) + 3, 3.8))
+    for k, a in enumerate(agents):
+        sub = df[df.agent == a].set_index("condition").reindex(conds)
+        xs = [i + (k - (n - 1) / 2) * width for i in range(len(conds))]
+        ax.bar(xs, sub[value], width=width - 0.02, color=SERIES[k], label=a, zorder=2)
+        ax.errorbar(xs, sub[value], yerr=sub[value + "_ci"].fillna(0), fmt="none",
+                    ecolor=TEXT, elinewidth=0.8, capsize=2, zorder=3)
+    ax.axhline(0, color=AXIS, linewidth=1)
+    ax.set_xticks(range(len(conds)), conds, rotation=20)
     ax.yaxis.grid(True, color=GRID, zorder=0)
     ax.set_title(title, color=TEXT, fontsize=11, loc="left")
     ax.legend(frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(1.0, 1.0))

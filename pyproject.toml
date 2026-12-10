@@ -1,5 +1,5 @@
 [project]
-name = "hidden-transfer-lift"
+name = "multi-agent-epistemic-causality"
 version = "0.1.0"
 description = "Multi-agent epistemic causality case study: the hidden transfer lift"
 requires-python = ">=3.11,<3.12"

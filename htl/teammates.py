@@ -103,6 +103,18 @@ class Teammate:
     def set_belief(self, b: float) -> None:
         self.belief = b
 
+    # -- planner support -----------------------------------------------------------------
+    def clone(self) -> "Teammate":
+        """Copy of the internal state (shares the immutable params/info)."""
+        c = object.__new__(type(self))
+        c.__dict__.update(self.__dict__)
+        return c
+
+    def state_key(self) -> tuple:
+        """Everything that determines future behaviour (for memoization in the planner)."""
+        return (self.name, self.info.view_clear, self.info.saw_moved, self.t, round(self.belief, 9),
+                self.got_msg, self.bay_fact, self.last_a, self.a_entry)
+
     def decide(self, obs: Obs) -> tuple[str, Optional[str]]:
         if obs.crate_here:
             return LIFT, None
@@ -192,8 +204,12 @@ class T3Follower(Teammate):
                 self.path = shortest_path("J", bay_of(self.belief), B_FORBIDDEN)
                 self.committed = True
         if self.committed and self.path:
-            return self.path.pop(0), None
+            nxt, self.path = self.path[0], self.path[1:]
+            return nxt, None
         return WAIT, None
+
+    def state_key(self) -> tuple:
+        return super().state_key() + (tuple(self.path), self.committed)
 
 
 class T4SilenceReader(Teammate):
@@ -209,8 +225,10 @@ class T4SilenceReader(Teammate):
 
 
 class T5Skeptic(Teammate):
-    """Held-out type. Partial trust ``tau`` in messages, reads A's move like T2, and changes bay
-    only after two agreeing signals (messages or A's corridor entry) for the other bay."""
+    """Held-out type. Partial trust ``tau`` in messages, reads A's move like T2 (Bayes), and
+    changes bay only after two agreeing *unambiguous* signals for the other bay. Unambiguous
+    signals are messages and pickup-lane entries; a plain corridor entry moves the belief but
+    is not counted as a signal (decided 2026-12-09)."""
 
     name = "T5"
     reads_moves = True
@@ -223,6 +241,7 @@ class T5Skeptic(Teammate):
     def on_message(self, msg: str) -> None:
         tau = self.params.tau
         lr = tau / (1.0 - tau) if msg == "crate_R" else (1.0 - tau) / tau
+        self.signals = {**self.signals}
         self.signals["RB" if msg == "crate_R" else "LB"] += 1
         if self.belief not in (0.0, 1.0):
             o = self.belief / (1.0 - self.belief) * lr
@@ -230,11 +249,8 @@ class T5Skeptic(Teammate):
 
     def on_a_entry(self, entry: str) -> None:
         self.bayes_move(entry)
-        l_m, l_n = move_likelihoods(entry, self.params)
-        if entry == "P1" or l_m > l_n:
-            self.signals["RB"] += 1
-        elif l_m < l_n:
-            self.signals["LB"] += 1
+        if entry == "P1":
+            self.signals = {**self.signals, "RB": self.signals["RB"] + 1}
 
     def route(self, obs: Obs) -> tuple[str, Optional[str]]:
         if self.info.view_clear:
@@ -244,6 +260,9 @@ class T5Skeptic(Teammate):
             if self.signals[other] >= 2 and bay_of(self.belief) == other:
                 self.target = other
         return self.step_to(obs.pos, self.target), None
+
+    def state_key(self) -> tuple:
+        return super().state_key() + (self.target, self.signals["LB"], self.signals["RB"])
 
 
 TEAMMATE_CLASSES: dict[str, type[Teammate]] = {

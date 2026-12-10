@@ -1,4 +1,4 @@
-# The Hidden Transfer Lift
+# Multi-agent epistemic causality: the hidden transfer lift
 
 A case study in multi-agent epistemic causality.
 
@@ -41,19 +41,39 @@ learning framework is used, and everything runs on CPU.
 python -m pytest -q
 ```
 
+## Regimes
+
+| Regime | Config | v | ρ | Role |
+| --- | --- | --- | --- | --- |
+| main | `configs/default.yaml` | 0.2 | 0.7 | Frozen 2026-12-09, before any learning; all hypotheses are tested here |
+| easy | `configs/easy.yaml` | 0.5 | 0.9 | The original spec defaults, reported alongside |
+
 ## Reproduce
 
-Each experiment is one command with a config file. Raw CSVs and PNGs go to `results/`, which
-git ignores.
+Each experiment is one command with a config file. Results go to `results/<regime>/`, which git
+ignores.
 
 | Experiment | Command | Milestone |
 | --- | --- | --- |
-| Scripted policies vs teammate types, strategy library, value of knowing the type, follower row, mediation check, Monte Carlo cross-check | `python -m htl.experiments.run --exp M1` | 1 |
-| One-at-a-time parameter sweep of the value of type knowledge | `python -m htl.experiments.run --exp M1_sweep` | 1 |
+| Scripted policies, library oracle and true (DP) oracle vs teammate types; follower row; mediation check; Monte Carlo cross-check | `python -m htl.experiments.run --exp M1` (add `--config configs/easy.yaml` for the easy regime) | 1 |
+| H0: value of knowing the type across v, ρ and p_err (exact, by DP) | `python -m htl.experiments.run --exp H0` | 1 |
 | Follower test as an experiment row | `python -m htl.experiments.run --exp follower` | 1 |
-| H1 to H5 | added in milestones 2 and 3 | |
+| H2, rough: train at the main regime, test on the transfer grid and T5 | `python -m htl.experiments.run --exp H2_rough --workers 8` | 2 |
+| Quick end-to-end check of H2 on a small machine | `python -m htl.experiments.run --exp H2_rough --smoke --workers 2` | 2 |
 
 To use another config, pass `--config path.yaml`. To write results elsewhere, pass `--out dir`.
+For `H2_rough`:
+- `--reuse-models` reuses the trained B3 and B4 models in `results/<regime>/models/`.
+- `--agents Ours-MB,B4` runs a subset of agents.
+
+**Fidelity and resources.** By default every component runs at full fidelity:
+- exact planner cache keys (`planner.key_decimals: 10`);
+- an unbounded planner cache (`planner.max_memo: null`);
+- B4 conditioned on B's full raw history (`b4.state: full`, `b4.min_prob: 0.0`).
+
+This needs a machine with plenty of RAM, especially for B4. The reduced settings exist only for
+small machines, and `--smoke` uses them to check the code end to end. Smoke numbers are not
+results.
 
 ## Layout
 
@@ -63,7 +83,12 @@ To use another config, pass `--config path.yaml`. To write results elsewhere, pa
 | `htl/teammates.py` | Scripted, instrumented teammates T1 to T5, with logged belief and `do(belief)` |
 | `htl/beliefs.py` | Formula AST; belief bases with python-sat and enumeration backends; world probabilities; domain axioms Γ |
 | `htl/causal.py` | Exogenous record, exact replay, exact enumeration of outcomes, decision / mediation / attribution queries |
-| `htl/agents/scripted.py` | A's strategy library (144 combinations of epistemic options); baselines B0, B1, B2; oracle |
+| `htl/agents/scripted.py` | A's strategy library (144 combinations of epistemic options); baselines B0, B1, B2, B2+ask; library oracle |
+| `htl/planner.py` | Exact belief-space dynamic programming over particles; true oracle, type-aware and type-agnostic references |
+| `htl/session.py` | Sessions of N episodes with one teammate, with common random numbers across agents |
+| `htl/agents/model_based.py` | Our method, model-based: belief planner over the T1 to T4 causal models, with the type posterior carried across episodes |
+| `htl/agents/action_predictor.py` | B4: learned predictor of B's next action and message, plugged into the same planner |
+| `htl/agents/q_learning.py` | B3: tabular Q-learning on A's raw observation history |
 | `htl/experiments/` | `run.py` (entry point), `metrics.py`, `plots.py` |
 
 Scripted policies are deterministic. Expectations are therefore computed **exactly**: the code
@@ -86,18 +111,30 @@ compared with a parameter, so one seed gives coupled episodes across parameter s
   D − 3, the last step from which a bay is still reachable.
 - **T4 silence.** T4 applies its silence rule from the start of step 2, the first time a step-1
   message could have arrived. Later messages are still fully trusted.
-- **T5 signals.** T5's signals are messages, each updated with likelihood ratio τ/(1 − τ), and
-  A's corridor entry. It switches bay after two signals for the other bay, and only if its
-  belief also points there.
+- **T5 signals.** T5 counts only unambiguous signals: messages (each updated with likelihood
+  ratio τ/(1 − τ)) and pickup-lane entries. A plain corridor entry moves its belief but does not
+  count. It switches bay after two signals for the other bay, and only if its belief also points
+  there. Decided 2026-12-09.
 - **Lane with an errand.** The full lane plus the errand misses D, so A steps into P1 and back
   (P1, J, R1, C, R1, R2, RB), which arrives in time.
 - **Step cost.** c_step is charged per robot for steps 1 … t_lift − 1, or for all D steps on
   failure.
-- **Oracle.** The oracle is the best library strategy for each (type, transfer, errand, B's
-  view, cue) cell. This is an upper reference within A's action set, not a global optimum.
-- **B2.** B2 applies its threshold rule at every step, sends at most once, and assumes T1.
-  Because T1 asks exactly when its view was blocked, an arriving `ask` raises
-  P(B missed it) to 1.
+- **Oracles.** The **true oracle** (`Oracle`) knows B's type and view and plays the exact optimal
+  policy, computed by dynamic programming over A's beliefs. The **library oracle** is the best
+  library strategy for each (type, transfer, errand, view, cue) cell.
+- **Planner action set.** Every planner (oracle, our method, B4) and B3 choose from the same
+  actions: wait; lift; or a move from which the lift is still feasible by D, with P1 allowed only
+  after a transfer. Each is combined with no message or with the truthful crate message.
+  `ask` and `ack` are left out because no scripted teammate reacts to them.
+- **B2, two versions.** B2 is the spec's literal rule (cue only, so it can only fire in step 1).
+  B2+ask also applies the rule at later steps and counts an arriving `ask` as evidence, which
+  raises P(B missed it) to 1 under T1.
+- **Model parameters in transfer tests.** Our method, B4 and the type-agnostic reference keep
+  the training (main-regime) parameters in their planners. Only the oracle reference uses the
+  true test parameters.
+- **B4's session memory.** B4 adapts across episodes through an A-observable summary of earlier
+  episodes: whether B's ask arrived, whether B was still at J after step 1, and whether B's first
+  corridor matched A's. Each count is capped at 2. Our method adapts through its type posterior.
 - **World probabilities.** Atoms with a prior are independent roots. Derived atoms without a
   prior, such as `B_believes_m`, are uniform over the completions that Γ allows given the
   roots. Φ then acts as evidence.
