@@ -1,0 +1,25 @@
+[project]
+name = "hidden-transfer-lift"
+version = "0.1.0"
+description = "Multi-agent epistemic causality case study: the hidden transfer lift"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "numpy",
+    "pandas",
+    "matplotlib",
+    "pyyaml",
+    "pytest",
+    "python-sat",
+    "scikit-learn",
+]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["htl*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
