@@ -66,6 +66,17 @@ For `H2_rough`:
 - `--reuse-models` reuses the trained B3 and B4 models in `results/<regime>/models/`.
 - `--agents Ours-MB,B4` runs a subset of agents.
 
+**Running on a lab machine.** H2 and the later experiments are heavy. Run them on the lab PC,
+detached so they survive a closed terminal:
+
+```bash
+setsid nohup python -m htl.experiments.run --exp H2_rough --workers 16 > results/main/h2_rough.log 2>&1 &
+```
+
+Each (agent, condition) job writes `results/main/h2_rough_jobs/<agent>__<condition>.csv` when it
+finishes. Rerunning the same command skips finished jobs, and `--reuse-models` skips retraining
+B3 and B4 (about 2 minutes). Set `--workers` to the number of free cores.
+
 **Fidelity and resources.** By default every component runs at full fidelity:
 - exact planner cache keys (`planner.key_decimals: 10`);
 - an unbounded planner cache (`planner.max_memo: null`);

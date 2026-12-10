@@ -75,7 +75,11 @@ def make_agent(name: str, train_params: Params, env_params: Params, cfg: dict):
 
 
 def _job(args: tuple) -> list[dict]:
-    agent_name, cond, env_params, types, train_params, cfg, seeds, n_sess, N = args
+    agent_name, cond, env_params, types, train_params, cfg, seeds, n_sess, N, ckpt_dir = args
+    ckpt = Path(ckpt_dir) / f"{agent_name}__{cond}.csv"
+    if ckpt.exists():                      # finished in an earlier (interrupted) run
+        print(f"  skip {agent_name:10s} {cond:10s} (checkpoint)", flush=True)
+        return pd.read_csv(ckpt).to_dict("records")
     agent = make_agent(agent_name, train_params, env_params, cfg)
     rows = []
     t0 = time.time()
@@ -86,6 +90,9 @@ def _job(args: tuple) -> list[dict]:
                     rows.append({"agent": agent_name, "condition": cond, "seed": seed, "type": btype,
                                  "session": k, "episode": r.episode, "success": r.success,
                                  "reward": r.reward, "msgs": r.msgs, "p_true_type": r.p_true_type})
+    tmp = ckpt.with_suffix(".tmp")
+    pd.DataFrame(rows).to_csv(tmp, index=False)
+    tmp.rename(ckpt)                       # atomic: a checkpoint is either complete or absent
     print(f"  done {agent_name:10s} {cond:10s} {time.time() - t0:7.1f}s", flush=True)
     return rows
 
@@ -157,7 +164,9 @@ def exp_h2_rough(params: Params, cfg: dict, out: Path, workers: int = 1, smoke: 
     print("  ", {k: v for k, v in models["info"].items()}, flush=True)
 
     conds = conditions(params, cfg)
-    jobs = [(a, c, ep, types, params, cfg, seeds, n_sess, N)
+    ckpt_dir = out / f"{tag}_jobs"
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+    jobs = [(a, c, ep, types, params, cfg, seeds, n_sess, N, str(ckpt_dir))
             for a in agents for c, (ep, types) in conds.items()]
     print(f"{len(jobs)} jobs ({len(agents)} agents x {len(conds)} conditions), "
           f"{seeds} seeds x {n_sess} sessions x N={N}, workers={workers}", flush=True)
